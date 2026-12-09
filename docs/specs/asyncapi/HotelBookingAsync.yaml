@@ -98,7 +98,6 @@ channels:
           description: Результат обработки команды бронирования.
           required:
           - compositeBookingId
-          - bookingId
           - roomId
           - reservationStatus
           properties:
@@ -114,7 +113,7 @@ channels:
               type: integer
               format: int64
               minimum: 1
-              description: Внутренний идентификатор бронирования.
+              description: Внутренний идентификатор бронирования. Обязателен при RESERVED и CANCELLED.
               example: 101739
             roomId:
               type: integer
@@ -131,7 +130,15 @@ channels:
               - RESERVED
               - CANCELLATION_PENDING
               - CANCELLED
+              - REJECTED
               example: RESERVED
+            operation:
+              type: string
+              enum: [reserve, cancel]
+              description: Обязательно при REJECTED. Указывает исходную команду.
+            rejectionReason:
+              type: string
+              description: Причина отказа. Обязательна при REJECTED.
 operations:
   reserveRoom:
     action: receive
@@ -235,7 +242,6 @@ operations:
             description: Результат обработки команды бронирования.
             required:
             - compositeBookingId
-            - bookingId
             - roomId
             - reservationStatus
             properties:
@@ -251,7 +257,7 @@ operations:
                 type: integer
                 format: int64
                 minimum: 1
-                description: Внутренний идентификатор бронирования.
+                description: Внутренний идентификатор бронирования. Обязателен при RESERVED и CANCELLED.
                 example: 101739
               roomId:
                 type: integer
@@ -268,7 +274,15 @@ operations:
                 - RESERVED
                 - CANCELLATION_PENDING
                 - CANCELLED
+                - REJECTED
                 example: RESERVED
+              operation:
+                type: string
+                enum: [reserve, cancel]
+                description: Обязательно при REJECTED. Указывает исходную команду.
+              rejectionReason:
+                type: string
+                description: Причина отказа. Обязательна при REJECTED.
     summary: Изменение статуса бронирования
     description: |
       Публикует результат обработки команды бронирования
@@ -356,7 +370,6 @@ components:
         description: Результат обработки команды бронирования.
         required:
         - compositeBookingId
-        - bookingId
         - roomId
         - reservationStatus
         properties:
@@ -372,7 +385,7 @@ components:
             type: integer
             format: int64
             minimum: 1
-            description: Внутренний идентификатор бронирования.
+            description: Внутренний идентификатор бронирования. Обязателен при RESERVED и CANCELLED.
             example: 101739
           roomId:
             type: integer
@@ -389,7 +402,15 @@ components:
             - RESERVED
             - CANCELLATION_PENDING
             - CANCELLED
+            - REJECTED
             example: RESERVED
+          operation:
+            type: string
+            enum: [reserve, cancel]
+            description: Обязательно при REJECTED. Указывает исходную команду.
+          rejectionReason:
+            type: string
+            description: Причина отказа. Обязательна при REJECTED.
   schemas:
     RoomBookingCommand:
       type: object
@@ -429,7 +450,6 @@ components:
       description: Результат обработки команды бронирования.
       required:
       - compositeBookingId
-      - bookingId
       - roomId
       - reservationStatus
       properties:
@@ -445,7 +465,7 @@ components:
           type: integer
           format: int64
           minimum: 1
-          description: Внутренний идентификатор бронирования.
+          description: Внутренний идентификатор бронирования. Обязателен при RESERVED и CANCELLED.
           example: 101739
         roomId:
           type: integer
@@ -462,4 +482,12 @@ components:
           - RESERVED
           - CANCELLATION_PENDING
           - CANCELLED
+          - REJECTED
           example: RESERVED
+        operation:
+          type: string
+          enum: [reserve, cancel]
+          description: Обязательно при REJECTED. Указывает исходную команду.
+        rejectionReason:
+          type: string
+          description: Причина отказа. Обязательна при REJECTED.

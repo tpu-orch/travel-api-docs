@@ -8,6 +8,8 @@ info:
     Бронирование и отмена бронирования выполняются
     асинхронно через Kafka.
 
+    Новая бронь билета на отменённый рейс отклоняется со статусом REJECTED.
+
     Каждая команда содержит compositeBookingId -
     идентификатор составного бронирования, созданный
     оркестратором. Этот идентификатор возвращается
@@ -120,7 +122,15 @@ channels:
               - RESERVED
               - CANCELLATION_PENDING
               - CANCELLED
+              - REJECTED
               example: RESERVED
+            operation:
+              type: string
+              enum: [reserve, cancel]
+              description: Обязательно при REJECTED. Указывает исходную команду.
+            rejectionReason:
+              type: string
+              description: Причина отказа. Обязательна при REJECTED.
 operations:
   reserveTicket:
     action: receive
@@ -243,7 +253,15 @@ operations:
                 - RESERVED
                 - CANCELLATION_PENDING
                 - CANCELLED
+                - REJECTED
                 example: RESERVED
+              operation:
+                type: string
+                enum: [reserve, cancel]
+                description: Обязательно при REJECTED. Указывает исходную команду.
+              rejectionReason:
+                type: string
+                description: Причина отказа. Обязательна при REJECTED.
     summary: Изменение статуса бронирования
     description: |
       Публикует результат обработки команды бронирования
@@ -345,7 +363,15 @@ components:
             - RESERVED
             - CANCELLATION_PENDING
             - CANCELLED
+            - REJECTED
             example: RESERVED
+          operation:
+            type: string
+            enum: [reserve, cancel]
+            description: Обязательно при REJECTED. Указывает исходную команду.
+          rejectionReason:
+            type: string
+            description: Причина отказа. Обязательна при REJECTED.
   schemas:
     TicketCommand:
       type: object
@@ -406,4 +432,12 @@ components:
           - RESERVED
           - CANCELLATION_PENDING
           - CANCELLED
+          - REJECTED
           example: RESERVED
+        operation:
+          type: string
+          enum: [reserve, cancel]
+          description: Обязательно при REJECTED. Указывает исходную команду.
+        rejectionReason:
+          type: string
+          description: Причина отказа. Обязательна при REJECTED.
