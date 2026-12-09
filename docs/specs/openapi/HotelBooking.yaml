@@ -16,7 +16,8 @@ info:
     операций для отправки этих команд.
   version: 1.0.0
 servers:
-- url: http://localhost:8080
+- url: http://62.76.239.68:4000
+- url: http://localhost:4000
   description: IP пока что такой, потом заменим на реальный
 tags:
 - name: Города
@@ -267,6 +268,7 @@ components:
           description: Количество звёзд отеля.
           example: 4
         latitude:
+          nullable: true
           maximum: 90
           minimum: -90
           type: number
@@ -274,6 +276,7 @@ components:
           format: double
           example: 55.7558
         longitude:
+          nullable: true
           maximum: 180
           minimum: -180
           type: number
@@ -328,6 +331,7 @@ components:
       - RESERVED
       - CANCELLATION_PENDING
       - CANCELLED
+      - REJECTED
     BookingStatusResponse:
       required:
       - arrivalDate
@@ -360,6 +364,7 @@ components:
           format: date-time
           example: 2026-10-18T12:00:00Z
         updatedAt:
+          nullable: true
           type: string
           description: "Время последнего изменения статуса, если хранится."
           format: date-time
