@@ -3,15 +3,17 @@ info:
   title: Сервис оркестрации путешествий
   version: 0.1.0
   description: |
-    Внутренний REST API для взаимодействия контроллера путешествий с оркестратором.
+    Внутренний REST API оркестратора. На сервере клиент обращается к контроллеру
+    по адресу http://45.89.229.4:18082/api/composite-bookings. В ответах контроллера
+    id заказа и serviceBookingId передаются строками. Для прямого вызова оркестратора
+    используйте локальный стенд.
 
     Бронирование и компенсация выполняются асинхронно через Kafka.
     Оркестратор запускает шаги последовательно. При ошибке он прекращает
     оставшиеся шаги и отменяет уже подтверждённые бронирования в обратном
     порядке.
 
-    Пользовательский запрос проходит через API gateway и контроллер путешествий;
-    именно контроллер вызывает этот API.
+    Порядок шагов — билет, отель, трансфер. Пропущенные компоненты не бронируются.
 
 
 tags:
@@ -28,9 +30,9 @@ paths:
         оркестрацию. Результат приходит асинхронно через Kafka, поэтому запрос
         возвращает 202 Accepted и идентификатор для проверки состояния.
 
-        Idempotency-Key создаёт вызывающий контроллер. Он необходим для обработки 
-        проблем связанных с сетевым повтором запросов. Тот же ключ с другим телом
-        запроса возвращает 409 Conflict(при получении этим сервисом).
+        Idempotency-Key создаёт клиент и сохраняет для повторной отправки заказа.
+        При повторе с тем же ключом и другим телом сервер вернёт 409 Conflict.
+        Подставьте идентификаторы из поиска и будущие даты с часовым поясом.
       operationId: createCompositeBooking
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -44,15 +46,15 @@ paths:
               ticketId: 12345
               hotel:
                 roomId: 201829
-                arrivalDate: '2026-12-10T14:00:00Z'
-                departureDate: '2026-12-13T12:00:00Z'
+                arrivalDate: '2027-01-10T14:00:00Z'
+                departureDate: '2027-01-13T12:00:00Z'
               transfer:
                 tariff_id: 1
-                start_datetime: '2026-12-10T12:00:00Z'
+                start_datetime: '2027-01-10T13:00:00Z'
                 start_latitude: 55.7558
                 start_longitude: 37.6173
-                end_latitude: 56.4846
-                end_longitude: 84.9476
+                end_latitude: 55.7658
+                end_longitude: 37.6273
       responses:
         '202':
           description: Оркестрация принята или найден результат предыдущего запроса с тем же ключом
@@ -91,12 +93,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CompositeBooking'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '404':
           description: Составное бронирование не найдено
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/DependencyUnavailable'
 
   /composite-bookings/{id}/cancellation:
     post:
@@ -105,7 +111,8 @@ paths:
       description: |
         Запускает асинхронную отмену завершённого составного бронирования.
         Оркестратор отменяет компоненты в обратном порядке и обновляет состояние,
-        которое доступно через GET /composite-bookings/{id}.
+        которое доступно через GET /composite-bookings/{id}. Повтор не запускает
+        дублирующую отмену. В PARTIALLY_COMPENSATED запрос повторяет неудавшиеся отмены.
       operationId: cancelCompositeBooking
       parameters:
         - $ref: '#/components/parameters/CompositeBookingId'
@@ -116,6 +123,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CompositeBooking'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '404':
           description: Составное бронирование не найдено
           content:
@@ -128,6 +137,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/DependencyUnavailable'
 
 components:
   parameters:
@@ -135,7 +146,7 @@ components:
       name: Idempotency-Key
       in: header
       required: true
-      description: UUID, созданный контроллером путешествий и сохраняемый при повторах запроса
+      description: UUID, созданный вызывающей стороной и сохраняемый при повторах запроса
       schema:
         type: string
         format: uuid
@@ -153,13 +164,13 @@ components:
 
   responses:
     BadRequest:
-      description: Некорректный запрос или пустой состав бронирования
+      description: Некорректные параметры, тело запроса или пустой состав бронирования
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
     DependencyUnavailable:
-      description: Оркестратор временно не может принять команду
+      description: Оркестратор временно не может обработать запрос
       content:
         application/json:
           schema:
@@ -168,10 +179,12 @@ components:
   schemas:
     CompositeBookingRequest:
       type: object
-      description: Выбранные компоненты путешествия; должен быть указан хотя бы один
+      additionalProperties: false
+      description: Выбранные компоненты путешествия. Как минимум один должен иметь значение, отличное от null.
       properties:
         ticketId:
           type: integer
+          nullable: true
           format: int64
           minimum: 1
           description: ID выбранного авиабилета
@@ -182,11 +195,19 @@ components:
           $ref: '#/components/schemas/TransferSelection'
       anyOf:
         - required: [ticketId]
+          properties:
+            ticketId: {type: integer}
         - required: [hotel]
+          properties:
+            hotel: {type: object}
         - required: [transfer]
+          properties:
+            transfer: {type: object}
 
     HotelSelection:
       type: object
+      nullable: true
+      additionalProperties: false
       required: [roomId, arrivalDate, departureDate]
       properties:
         roomId:
@@ -198,13 +219,16 @@ components:
         arrivalDate:
           type: string
           format: date-time
+          description: Время заезда с указанием часового пояса
         departureDate:
           type: string
           format: date-time
-          description: Должна быть позже arrivalDate
+          description: Время выезда с указанием часового пояса, позже arrivalDate
 
     TransferSelection:
       type: object
+      nullable: true
+      additionalProperties: false
       required:
         - tariff_id
         - start_datetime
@@ -221,6 +245,7 @@ components:
         start_datetime:
           type: string
           format: date-time
+          description: Время подачи трансфера с указанием часового пояса
         start_latitude:
           type: number
           format: double
@@ -266,7 +291,10 @@ components:
 
     CompositeBookingStatus:
       type: string
-      description: Общий статус оркестрации
+      description: |
+        Общий статус оркестрации. PARTIALLY_COMPENSATED означает незавершённую
+        отмену или неизвестный исход шага после таймаута. Позднее подтверждение брони
+        запускает компенсацию этой брони.
       enum:
         - IN_PROGRESS
         - COMPENSATING
