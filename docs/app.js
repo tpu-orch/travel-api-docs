@@ -17,6 +17,12 @@ const documents = {
     label: 'Transfer OpenAPI',
     url: 'specs/openapi/TransferBooking.yaml'
   },
+  'controller-openapi': {
+    type: 'openapi',
+    title: 'Travel Controller API',
+    label: 'Controller OpenAPI',
+    url: 'specs/openapi/TravelController.yaml'
+  },
   'orchestrator-openapi': {
     type: 'openapi',
     title: 'Travel Orchestrator API',

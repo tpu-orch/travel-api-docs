@@ -1,0 +1,529 @@
+openapi: 3.0.3
+info:
+  title: Контроллер путешествий
+  version: 1.0.0
+  description: |
+    Клиент выбирает билет, номер и тариф трансфера через поиск. Затем он передаёт
+    выбранные услуги одним запросом в `POST /api/composite-bookings`.
+    Контроллер обращается к оркестратору и возвращает ссылку для проверки статуса.
+
+externalDocs:
+  description: Схема взаимодействия, сценарии бронирования и локальный запуск
+  url: https://github.com/tpu-orch/travel-api-docs/blob/main/docs/TravelController.md
+servers:
+  - url: http://45.89.229.4:18082
+    description: сервер
+
+tags:
+  - name: Авиабилеты
+  - name: Отели
+  - name: Трансфер
+  - name: Составные бронирования
+
+paths:
+  /api/tickets/cities:
+    get:
+      tags: [Авиабилеты]
+      summary: Найти города вылета и прилёта
+      operationId: findTicketCities
+      parameters:
+        - $ref: '#/components/parameters/CityQuery'
+      responses:
+        '200':
+          $ref: '#/components/responses/Cities'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+  /api/tickets:
+    get:
+      tags: [Авиабилеты]
+      summary: Найти доступные билеты по маршруту
+      description: |
+        Укажите два разных города. Поиск возвращает свободные места на действующих
+        рейсах. Для бронирования передать `id` выбранного билета в `ticketId`.
+      operationId: findTickets
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: Город вылета
+          schema:
+            $ref: '#/components/schemas/CityName'
+          example: Saint Petersburg
+        - name: to
+          in: query
+          required: true
+          description: Город прилёта
+          schema:
+            $ref: '#/components/schemas/CityName'
+          example: Moscow
+      responses:
+        '200':
+          description: Подходящие билеты. Если билетов нет, возвращается пустой массив.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './PlaneTickets.yaml#/components/schemas/Ticket'
+              example:
+                - id: 10
+                  price: 5200
+                  seat: 12A
+                  reservationStatus: AVAILABLE
+                  flight:
+                    id: 2
+                    departureDate: '2027-01-10T11:00:00Z'
+                    arrivalDate: '2027-01-10T12:30:00Z'
+                    from: {id: 1, codeIata: LED, city: Saint Petersburg}
+                    to: {id: 2, codeIata: SVO, city: Moscow}
+                    isCancelled: false
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+  /api/hotels/cities:
+    get:
+      tags: [Отели]
+      summary: Найти города с отелями
+      operationId: findHotelCities
+      parameters:
+        - $ref: '#/components/parameters/CityQuery'
+      responses:
+        '200':
+          $ref: '#/components/responses/Cities'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+  /api/hotels:
+    get:
+      tags: [Отели]
+      summary: Найти отели в городе
+      description: Используйте поле `id` выбранного отеля как `hotel_id` при поиске номеров.
+      operationId: findHotels
+      parameters:
+        - name: city
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/CityName'
+          example: Moscow
+      responses:
+        '200':
+          description: Отели в указанном городе
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './HotelBooking.yaml#/components/schemas/Hotel'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+  /api/hotels/{hotel_id}/rooms:
+    get:
+      tags: [Отели]
+      summary: Найти свободные номера на выбранные даты
+      description: |
+        Укажите даты с часовым поясом. Выезд должен быть позже заезда.
+        Для бронирования передайте `id` номера в `hotel.roomId` и сохраните обе даты.
+      operationId: findRooms
+      parameters:
+        - name: hotel_id
+          in: path
+          required: true
+          schema: {type: integer, minimum: 1, maximum: 2147483647}
+          example: 1210
+        - name: arrivalDate
+          in: query
+          required: true
+          description: Дата и время заезда
+          schema: {type: string, format: date-time}
+          example: '2027-01-10T14:00:00Z'
+        - name: departureDate
+          in: query
+          required: true
+          description: Дата и время выезда
+          schema: {type: string, format: date-time}
+          example: '2027-01-13T12:00:00Z'
+        - name: guestsCount
+          in: query
+          description: Минимальная вместимость номера
+          schema: {type: integer, minimum: 1, default: 1}
+      responses:
+        '200':
+          description: Доступные номера с ценой за ночь. Массив может быть пустым.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './HotelBooking.yaml#/components/schemas/Room'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: Отель с указанным идентификатором отсутствует
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example: {code: HOTEL_NOT_FOUND, message: Отель с указанным ID не найден.}
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+  /api/transfers/quote:
+    post:
+      tags: [Трансфер]
+      summary: Рассчитать стоимость трансфера
+      description: |
+        Передайте координаты и время поездки с часовым поясом. Дата по UTC
+        должна быть сегодняшней или будущей. Для бронирования добавьте к этим
+        данным `tariff_id` из выбранного тарифа и передайте их в поле `transfer`.
+      operationId: quoteTransfer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransferRoute'
+            example:
+              start_datetime: '2027-01-10T13:00:00Z'
+              start_latitude: 55.7558
+              start_longitude: 37.6173
+              end_latitude: 55.7658
+              end_longitude: 37.6273
+      responses:
+        '200':
+          description: Расстояние и итоговая стоимость поездки по каждому доступному тарифу
+          content:
+            application/json:
+              schema:
+                $ref: './TransferBooking.yaml#/components/schemas/TransferQuoteResponse'
+              example:
+                start_datetime: '2027-01-10T13:00:00Z'
+                distance_km: 1.28
+                tariffs:
+                  - {tariff_id: 1, tariff_name: Economy, calculated_price: 108.45, currency: RUB}
+                  - {tariff_id: 2, tariff_name: Business, calculated_price: 185, currency: RUB}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+  /api/composite-bookings:
+    post:
+      tags: [Составные бронирования]
+      summary: Создать заказ из одной или нескольких услуг
+      description: |
+        Подставьте идентификаторы из поиска и будущие даты. Выберите хотя бы одну
+        услугу. Идентификаторы в запросе передаются числами.
+
+        Создайте новый UUID для каждого заказа. При сетевом сбое повторите запрос
+        с прежним телом и ключом. Ответ `202` означает, что запрос принят.
+        Чтобы узнать итог, выполните GET по адресу из заголовка `Location`.
+      operationId: createTravelBooking
+      parameters:
+        - $ref: './TravelOrchestrator.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './TravelOrchestrator.yaml#/components/schemas/CompositeBookingRequest'
+            examples:
+              trip:
+                summary: Билет, отель и трансфер
+                value:
+                  ticketId: 10
+                  hotel:
+                    roomId: 201
+                    arrivalDate: '2027-01-10T14:00:00Z'
+                    departureDate: '2027-01-13T12:00:00Z'
+                  transfer:
+                    tariff_id: 1
+                    start_datetime: '2027-01-10T13:00:00Z'
+                    start_latitude: 55.7558
+                    start_longitude: 37.6173
+                    end_latitude: 55.7658
+                    end_longitude: 37.6273
+              ticket:
+                summary: Только билет
+                value: {ticketId: 10}
+      responses:
+        '202':
+          description: Создан новый заказ или найден ранее созданный заказ с тем же ключом
+          headers:
+            Location:
+              description: Относительный адрес для проверки заказа через контроллер
+              schema: {type: string}
+              example: /api/composite-bookings/4884326565297358701
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TravelBooking'
+              example:
+                id: '4884326565297358701'
+                status: IN_PROGRESS
+                createdAt: '2027-01-02T10:00:00Z'
+                updatedAt: '2027-01-02T10:00:00Z'
+                steps:
+                  - {service: ticket, status: NOT_STARTED}
+                  - {service: hotel, status: NOT_STARTED}
+                  - {service: transfer, status: NOT_STARTED}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: Этот ключ идемпотентности уже использован для другого запроса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example: {code: IDEMPOTENCY_CONFLICT, message: Idempotency-Key already used with a different request}
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+  /api/composite-bookings/{id}:
+    get:
+      tags: [Составные бронирования]
+      summary: Получить статус заказа и каждой услуги
+      description: |
+        При успехе статус заказа станет `COMPLETED`. При отказе оркестратор
+        отменяет подтверждённые шаги в обратном порядке (`COMPENSATING`).
+        После успешной компенсации заказ получает статус `FAILED`.
+        При неизвестном результате или незавершённой отмене возможен
+        `PARTIALLY_COMPENSATED`. Проверьте `steps` и повторно запросите статус.
+      operationId: getTravelBooking
+      parameters:
+        - $ref: '#/components/parameters/BookingId'
+      responses:
+        '200':
+          description: Текущее состояние заказа
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TravelBooking'
+              examples:
+                completed:
+                  summary: Все услуги подтверждены
+                  value:
+                    id: '4884326565297358701'
+                    status: COMPLETED
+                    createdAt: '2027-01-02T10:00:00Z'
+                    updatedAt: '2027-01-02T10:00:04Z'
+                    steps:
+                      - {service: ticket, status: RESERVED, serviceBookingId: '10'}
+                      - {service: hotel, status: RESERVED, serviceBookingId: '8'}
+                      - {service: transfer, status: RESERVED, serviceBookingId: '3'}
+                compensated:
+                  summary: После отказа трансфера бронь номера отменена
+                  value:
+                    id: '5310432814090708879'
+                    status: FAILED
+                    createdAt: '2027-01-02T11:00:00Z'
+                    updatedAt: '2027-01-02T11:00:03Z'
+                    steps:
+                      - {service: hotel, status: CANCELLED, serviceBookingId: '9'}
+                      - service: transfer
+                        status: REJECTED
+                        error: {code: BOOKING_REJECTED, message: Тариф не найден}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/BookingNotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+  /api/composite-bookings/{id}/cancellation:
+    post:
+      tags: [Составные бронирования]
+      summary: Отменить заказ
+      description: |
+        Отправьте POST без тела. Оркестратор отменяет услуги в обратном порядке.
+        Проверяйте статус через `GET /api/composite-bookings/{id}` до `CANCELLED`.
+        Повтор запроса безопасен. При `PARTIALLY_COMPENSATED` можно повторить
+        отмену шагов со статусом `CANCELLATION_FAILED`.
+      operationId: cancelTravelBooking
+      parameters:
+        - $ref: '#/components/parameters/BookingId'
+      responses:
+        '202':
+          description: Отмена принята, выполняется или уже завершена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TravelBooking'
+              example:
+                id: '4884326565297358701'
+                status: CANCELLATION_IN_PROGRESS
+                createdAt: '2027-01-02T10:00:00Z'
+                updatedAt: '2027-01-02T10:15:00Z'
+                steps:
+                  - {service: ticket, status: RESERVED, serviceBookingId: '10'}
+                  - {service: hotel, status: RESERVED, serviceBookingId: '8'}
+                  - {service: transfer, status: RESERVED, serviceBookingId: '3'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/BookingNotFound'
+        '409':
+          description: Текущий статус заказа не допускает отмену
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example: {code: CANCELLATION_CONFLICT, message: Current booking status does not allow cancellation}
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+components:
+  parameters:
+    CityQuery:
+      name: query
+      in: query
+      description: Часть названия города. Без параметра возвращается список городов.
+      schema:
+        $ref: '#/components/schemas/CityName'
+      example: Moscow
+    BookingId:
+      name: id
+      in: path
+      required: true
+      description: Идентификатор заказа из ответа контроллера. Сохраните его как строку.
+      schema:
+        $ref: '#/components/schemas/BookingId'
+      example: '4884326565297358701'
+
+  schemas:
+    CityName:
+      type: string
+      minLength: 1
+      maxLength: 100
+    TransferRoute:
+      type: object
+      additionalProperties: false
+      required: [start_datetime, start_latitude, start_longitude, end_latitude, end_longitude]
+      properties:
+        start_datetime: {type: string, format: date-time, description: Время подачи с часовым поясом}
+        start_latitude: {type: number, minimum: -90, maximum: 90}
+        start_longitude: {type: number, minimum: -180, maximum: 180}
+        end_latitude: {type: number, minimum: -90, maximum: 90}
+        end_longitude: {type: number, minimum: -180, maximum: 180}
+    BookingId:
+      type: string
+      pattern: '^[1-9][0-9]{0,18}$'
+      description: Положительный 64-битный идентификатор в десятичной записи
+    TravelBooking:
+      type: object
+      required: [id, status, createdAt, updatedAt, steps]
+      properties:
+        id:
+          $ref: '#/components/schemas/BookingId'
+        status:
+          $ref: './TravelOrchestrator.yaml#/components/schemas/CompositeBookingStatus'
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        steps:
+          type: array
+          description: Выбранные услуги в порядке бронирования
+          minItems: 1
+          maxItems: 3
+          items:
+            $ref: '#/components/schemas/TravelStep'
+    TravelStep:
+      type: object
+      required: [service, status]
+      properties:
+        service:
+          $ref: './TravelOrchestrator.yaml#/components/schemas/BookingStep/properties/service'
+        status:
+          $ref: './TravelOrchestrator.yaml#/components/schemas/BookingStep/properties/status'
+        serviceBookingId:
+          type: string
+          description: Идентификатор брони у поставщика. Появляется после подтверждения.
+        error:
+          $ref: '#/components/schemas/Error'
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: {type: string}
+        message: {type: string}
+
+  responses:
+    Cities:
+      description: Названия городов, подходящих под запрос
+      content:
+        application/json:
+          schema:
+            type: array
+            items: {type: string}
+          example: [Moscow]
+    BadRequest:
+      description: Поставщик или оркестратор отклонил параметры запроса
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    BookingNotFound:
+      description: Заказ с этим идентификатором отсутствует
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example: {code: BOOKING_NOT_FOUND, message: Composite booking not found}
+    ValidationError:
+      description: Контроллер обнаружил ошибку в параметрах, заголовках или теле запроса
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [detail]
+            properties:
+              detail:
+                type: array
+                items:
+                  type: object
+                  required: [loc, msg, type]
+                  properties:
+                    loc:
+                      type: array
+                      items:
+                        oneOf:
+                          - type: string
+                          - type: integer
+                    msg: {type: string}
+                    type: {type: string}
+    Unavailable:
+      description: Сервис недоступен, превысил таймаут в 5 секунд, вернул ошибку 5xx или некорректный JSON
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [detail]
+            properties:
+              detail: {type: string, example: Upstream service unavailable}
