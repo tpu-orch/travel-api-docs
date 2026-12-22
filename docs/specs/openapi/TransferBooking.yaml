@@ -2,7 +2,7 @@
 openapi: 3.0.3
 info:
   title: Transfer Service
-  version: 1.0.0
+  version: 2.0.0
   description: |
     Сервис расчета стоимости и бронирования трансферов.
     Стоимость рассчитывается на основе координат начала и конца маршрута,
@@ -10,7 +10,9 @@ info:
 
 servers:
   - url: http://62.76.239.68:8000
-    description: Теперь реальный IP и порт сервиса
+    description: Учебный сервер
+  - url: http://127.0.0.1:8000
+    description: Локальный интеграционный стенд
 
 tags:
   - name: Transfers
@@ -95,6 +97,7 @@ paths:
             type: integer
             format: int64
             minimum: 1
+            maximum: 9223372036854775807
       responses:
         '200':
           description: Бронирование найдено

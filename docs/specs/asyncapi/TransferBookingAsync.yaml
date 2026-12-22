@@ -68,9 +68,9 @@ operations:
       - $ref: '#/channels/transferBookingStatus/messages/bookingStatusChanged'
     summary: Опубликовать результат бронирования
     description: |
-      Событие содержит итоговый статус бронирования.
+      После команды бронирования сервис публикует CONFIRMED или REJECTED.
       При REJECTED обязательно указывается rejectionReason.
-      При CONFIRMED и CANCELLED это поле не требуется.
+      Результат отмены публикуется отдельно в transfer.cancellation-result.
   transferCancellationResult:
     action: send
     channel:
@@ -178,15 +178,13 @@ components:
           bookingStatus:
             type: string
             enum:
-              - PENDING
               - CONFIRMED
               - REJECTED
-              - CANCELLED
           rejectionReason:
             type: string
             description: |
               Причина отказа. Обязательна при bookingStatus = REJECTED.
-              Для CONFIRMED и CANCELLED не требуется.
+              Для CONFIRMED не требуется.
           created_at:
             type: string
             format: date-time

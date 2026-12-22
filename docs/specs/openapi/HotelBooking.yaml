@@ -5,11 +5,8 @@ info:
     Тестовый сервис отелей для взаимодействия
     с сервисом оркестрации путешествий.
 
-    Сервис выступает интеграционным слоем между оркестратором
-    и внешним сервисом бронирования отелей.
-
     HTTP API предоставляет операции поиска городов, отелей,
-    доступных номеров и получения статуса бронирования.
+    доступных дат и номеров, а также получения статуса бронирования.
 
     Бронирование и отмена бронирования выполняются
     асинхронно через Kafka. HTTP API не предоставляет
@@ -17,8 +14,9 @@ info:
   version: 1.0.0
 servers:
 - url: http://62.76.239.68:4000
-- url: http://localhost:4000
-  description: IP пока что такой, потом заменим на реальный
+  description: Учебный сервер
+- url: http://127.0.0.1:14000
+  description: Локальный интеграционный стенд
 tags:
 - name: Города
   description: "Поиск городов, в которых есть отели."
@@ -113,6 +111,41 @@ paths:
               example:
                 code: INVALID_PARAMETER
                 message: Необходимо указать город поиска.
+  /hotels/{hotelId}/availability:
+    get:
+      tags: [Отели]
+      summary: Получить доступные даты заезда или выезда
+      description: |
+        Без `arrivalDate` возвращает даты, когда есть номер хотя бы на одну ночь.
+        С `arrivalDate` возвращает возможные даты выезда. Выезд должен быть позже заезда.
+        Заезд проверяется с 14:00, выезд — до 12:00 по указанному часовому поясу.
+        Номер должен быть доступен на весь период и вмещать указанное число гостей.
+      operationId: findAvailableHotelDates
+      parameters:
+        - name: hotelId
+          in: path
+          required: true
+          description: Идентификатор отеля из ответа на поиск
+          schema: {type: integer, minimum: 1}
+          example: 2
+        - $ref: '#/components/parameters/AvailabilityStartDate'
+        - $ref: '#/components/parameters/AvailabilityEndDate'
+        - $ref: '#/components/parameters/AvailabilityGuestsCount'
+        - $ref: '#/components/parameters/AvailabilityTimezoneName'
+        - $ref: '#/components/parameters/AvailabilityArrivalDate'
+      responses:
+        '200':
+          $ref: '#/components/responses/AvailableHotelDates'
+        '400':
+          description: Некорректные параметры, диапазон вне 1–31 дня или неизвестный часовой пояс
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example: {code: INVALID_PARAMETER, message: Укажите диапазон от 1 до 31 дня.}
+        '404':
+          $ref: '#/components/responses/HotelNotFound'
+
   /hotels/{hotelId}/rooms:
     get:
       tags:
@@ -239,6 +272,62 @@ paths:
                 code: BOOKING_NOT_FOUND
                 message: Бронирование с указанным ID не найдено.
 components:
+  parameters:
+    AvailabilityStartDate:
+      name: startDate
+      in: query
+      required: true
+      description: Первый день диапазона включительно
+      schema: {type: string, format: date}
+      example: '2027-01-08'
+    AvailabilityEndDate:
+      name: endDate
+      in: query
+      required: true
+      description: Конец диапазона, не включается. Длина диапазона от 1 до 31 дня.
+      schema: {type: string, format: date}
+      example: '2027-01-12'
+    AvailabilityGuestsCount:
+      name: guestsCount
+      in: query
+      description: Минимальная вместимость номера
+      schema: {type: integer, minimum: 1, default: 1}
+    AvailabilityTimezoneName:
+      name: timezoneName
+      in: query
+      description: Имя часового пояса IANA для расчёта времени заезда и выезда
+      schema: {type: string, maxLength: 100, default: UTC}
+      example: Europe/Moscow
+    AvailabilityArrivalDate:
+      name: arrivalDate
+      in: query
+      description: Фиксированная дата заезда. Передайте её, чтобы получить даты выезда.
+      schema: {type: string, format: date}
+      example: '2027-01-09'
+
+  responses:
+    AvailableHotelDates:
+      description: Доступные даты в порядке возрастания. Массив может быть пустым.
+      content:
+        application/json:
+          schema:
+            type: array
+            items: {type: string, format: date}
+          examples:
+            arrival:
+              summary: Возможные даты заезда без arrivalDate
+              value: ['2027-01-08', '2027-01-09', '2027-01-10', '2027-01-11']
+            departure:
+              summary: Возможные даты выезда при заезде 9 января
+              value: ['2027-01-10', '2027-01-11']
+    HotelNotFound:
+      description: Отель с указанным идентификатором отсутствует
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example: {code: HOTEL_NOT_FOUND, message: Отель с указанным ID не найден.}
+
   schemas:
     Hotel:
       required:

@@ -11,8 +11,10 @@ externalDocs:
   description: Схема взаимодействия, сценарии бронирования и локальный запуск
   url: https://github.com/tpu-orch/travel-api-docs/blob/main/docs/TravelController.md
 servers:
-  - url: http://45.89.229.4:18082
-    description: сервер
+  - url: http://62.76.239.68
+    description: Учебный сервер, API через веб-интерфейс
+  - url: http://127.0.0.1:18082
+    description: Локальный интеграционный стенд
 
 tags:
   - name: Авиабилеты
@@ -130,6 +132,44 @@ paths:
                   $ref: './HotelBooking.yaml#/components/schemas/Hotel'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+  /api/hotels/{hotel_id}/availability:
+    get:
+      tags: [Отели]
+      summary: Получить доступные даты заезда или выезда
+      description: |
+        Без `arrivalDate` возвращает даты заезда для бронирования хотя бы на одну ночь.
+        Передайте `arrivalDate`, чтобы получить даты выезда для выбранного заезда.
+        Сервис отелей проверяет наличие номера на весь период с учётом числа гостей.
+      operationId: findHotelAvailability
+      parameters:
+        - name: hotel_id
+          in: path
+          required: true
+          description: Идентификатор отеля из ответа на поиск
+          schema: {type: integer, minimum: 1, maximum: 2147483647}
+          example: 2
+        - $ref: './HotelBooking.yaml#/components/parameters/AvailabilityStartDate'
+        - $ref: './HotelBooking.yaml#/components/parameters/AvailabilityEndDate'
+        - $ref: './HotelBooking.yaml#/components/parameters/AvailabilityGuestsCount'
+        - $ref: './HotelBooking.yaml#/components/parameters/AvailabilityTimezoneName'
+        - $ref: './HotelBooking.yaml#/components/parameters/AvailabilityArrivalDate'
+      responses:
+        '200':
+          $ref: './HotelBooking.yaml#/components/responses/AvailableHotelDates'
+        '400':
+          description: Диапазон должен занимать от 1 до 31 дня, часовой пояс должен быть известен сервису отелей
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example: {code: INVALID_PARAMETER, message: Укажите диапазон от 1 до 31 дня.}
+        '404':
+          $ref: './HotelBooking.yaml#/components/responses/HotelNotFound'
         '422':
           $ref: '#/components/responses/ValidationError'
         '503':
@@ -362,7 +402,8 @@ paths:
       summary: Отменить заказ
       description: |
         Отправьте POST без тела. Оркестратор отменяет услуги в обратном порядке.
-        Проверяйте статус через `GET /api/composite-bookings/{id}` до `CANCELLED`.
+        Проверяйте статус через `GET /api/composite-bookings/{id}` до
+        `CANCELLED` или `PARTIALLY_COMPENSATED`.
         Повтор запроса безопасен. При `PARTIALLY_COMPENSATED` можно повторить
         отмену шагов со статусом `CANCELLATION_FAILED`.
       operationId: cancelTravelBooking
